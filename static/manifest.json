@@ -1,0 +1,16 @@
+{
+  "name": "IRONMAN Knokke-Heist 2027 — Axel",
+  "short_name": "IM 2027",
+  "description": "Persoonlijk IRONMAN Belgium Knokke-Heist 2027 trainingsplan, knie-rehab & Garmin/Intervals.icu dashboard",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080C14",
+  "theme_color": "#0B1120",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

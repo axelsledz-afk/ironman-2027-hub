@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080C14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>IRONMAN Knokke-Heist 2027 • Axel's Training Hub</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Zijbalk (Desktop) / Onderbalk (Mobiel) -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">IM</div>
+        <div class="brand-text">
+          <div class="brand-title">KNOKKE-HEIST</div>
+          <div class="brand-sub">5 sept 2027 • Axel</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="mainNav">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">⚡</span><span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-tab="schedule">
+          <span class="nav-icon">📅</span><span>Trainingsschema</span>
+        </button>
+        <button class="nav-item" data-tab="trends">
+          <span class="nav-icon">📈</span><span>Trends & Data</span>
+        </button>
+        <button class="nav-item" data-tab="rehab">
+          <span class="nav-icon">🦵</span><span>Knie & Rehab</span>
+        </button>
+        <button class="nav-item" data-tab="simulator">
+          <span class="nav-icon">🏁</span><span>Simulator & Voeding</span>
+        </button>
+        <button class="nav-item" data-tab="coach">
+          <span class="nav-icon">🧠</span><span>Vraag je Coach</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙️</span><span>Instellingen & Sync</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-pill" id="sidebarSyncStatus">
+          <span class="dot dot-amber" id="syncDot"></span>
+          <span id="syncText">Intervals.icu niet gesynct</span>
+        </div>
+        <button class="btn btn-primary btn-sm full-width" id="btnQuickSync">↻ Sync Intervals.icu</button>
+      </div>
+    </aside>
+
+    <!-- Hoofdinhoud -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="pageTitle">Dashboard</h1>
+          <span class="pill pill-muted" id="topPhaseBadge">Laden...</span>
+        </div>
+        <div class="topbar-right">
+          <div class="countdown-chip">
+            <span class="cd-label">RACE DAY</span>
+            <span class="cd-val" id="topCountdown">-- dagen</span>
+          </div>
+          <div class="readiness-chip" id="topReadinessChip">
+            <span class="dot dot-green"></span>
+            <span id="topReadinessText">Readiness --</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="content" id="mainContent">
+        <!-- TAB 1: DASHBOARD -->
+        <section class="tab-panel active" id="tab-dashboard">
+          <div class="kpi-grid" id="dashKpis"></div>
+
+          <div class="grid-2-uneven">
+            <!-- Links: Readiness + Adaptatie + Vandaag -->
+            <div class="col-stack">
+              <div class="card" id="readinessCard"></div>
+              <div class="card" id="todayWorkoutsCard"></div>
+            </div>
+
+            <!-- Rechts: Snelle Dagelijkse Check-in -->
+            <div class="col-stack">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2>Dagelijkse Check-in</h2>
+                    <p class="muted">Binnen 30 sec invullen • stuurt direct je adaptatie-advies & knietrend</p>
+                  </div>
+                  <input type="date" id="ciDate" class="input-compact" />
+                </div>
+
+                <form id="checkinForm" class="checkin-form">
+                  <div class="slider-row">
+                    <div class="slider-label">
+                      <span>Sessie-RPE (zwaarte)</span>
+                      <strong class="accent-amber" id="valRpe">5 / 10</strong>
+                    </div>
+                    <input type="range" id="ciRpe" min="1" max="10" value="5" />
+                  </div>
+
+                  <div class="slider-row">
+                    <div class="slider-label">
+                      <span>Algemeen gevoel & energie</span>
+                      <strong class="accent-cyan" id="valFeel">4 / 5</strong>
+                    </div>
+                    <input type="range" id="ciFeel" min="1" max="5" value="4" />
+                  </div>
+
+                  <div class="knee-box">
+                    <div class="knee-box-title">🦵 Rechterknie ITBS-Monitor (Veilig: ≤ 3/10)</div>
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Kniepijn tijdens training / oefeningen</span>
+                        <strong id="valKneeDuring">1 / 10</strong>
+                      </div>
+                      <input type="range" id="ciKneeDuring" min="0" max="10" value="1" />
+                    </div>
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Kniepijn in de ochtend (reactie op gisteren)</span>
+                        <strong id="valKnee24h">1 / 10</strong>
+                      </div>
+                      <input type="range" id="ciKnee24h" min="0" max="10" value="1" />
+                    </div>
+                  </div>
+
+                  <div class="grid-2-tight">
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Slaapgevoel</span>
+                        <strong id="valSleepFeel">4 / 5</strong>
+                      </div>
+                      <input type="range" id="ciSleepFeel" min="1" max="5" value="4" />
+                    </div>
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Unif / examenstress</span>
+                        <strong id="valExamStress">2 / 5</strong>
+                      </div>
+                      <input type="range" id="ciExamStress" min="1" max="5" value="2" />
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="ciNotes">Vrije opmerking (benen, knie, gevoel, voeding...)</label>
+                    <textarea id="ciNotes" rows="2" placeholder="Bv. Zwift Z2 op 150W voelde superlicht, lichte spanning zijkant R-knie na kine..."></textarea>
+                  </div>
+
+                  <button type="submit" class="btn btn-primary full-width">✓ Check-in Opslaan & Readiness Updaten</button>
+                </form>
+              </div>
+
+              <div class="card" id="upcomingMilestonesCard"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: TRAININGSSCHEMA -->
+        <section class="tab-panel" id="tab-schedule">
+          <div class="card compact-card">
+            <div class="card-header">
+              <div>
+                <h2>37-Weken Roadmap (21 dec 2026 → 5 sep 2027)</h2>
+                <p class="muted">Klik op een week om te openen • Sleep trainingen tussen dagen (drag & drop)</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-ghost btn-sm" id="btnJumpCurrentWeek">Naar huidige week</button>
+              </div>
+            </div>
+            <div class="roadmap-strip" id="roadmapStrip"></div>
+          </div>
+
+          <div class="card">
+            <div class="week-toolbar">
+              <div class="week-nav">
+                <button class="btn btn-ghost btn-sm" id="btnPrevWeek">◀ Vorige</button>
+                <div>
+                  <div class="week-heading" id="weekHeading">Week 1</div>
+                  <div class="muted small" id="weekSubheading">--</div>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="btnNextWeek">Volgende ▶</button>
+              </div>
+
+              <div class="week-actions">
+                <select id="weekModeSelect" class="input-compact">
+                  <option value="">⚡ Slimme weekmodus...</option>
+                  <option value="vacation_no_bike">🏖️ Vakantie zonder fiets (zwem/loop/wandel)</option>
+                  <option value="exam_light">📚 Examenmodus (compact 30–60 min)</option>
+                  <option value="knee_protect">🦵 Knie-bescherming (Z1 fiets & isometrisch)</option>
+                  <option value="reset">↩️ Herstel originele week</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" id="btnResetWeek" title="Zet deze week terug naar het originele schema">↩️ Reset week</button>
+                <button class="btn btn-ghost btn-sm" id="btnAddWorkout">+ Training</button>
+                <button class="btn btn-primary btn-sm" id="btnPushWeekGarmin">📡 Push week naar Garmin</button>
+              </div>
+            </div>
+
+            <div class="week-summary-bar" id="weekSummaryBar"></div>
+            <div class="week-grid" id="weekGrid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 3: TRENDS & DATA -->
+        <section class="tab-panel" id="tab-trends">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Gepland vs. Uitgevoerd Trainingsvolume (per Discipline)</h2>
+                <p class="muted">Uren per week over je 37-weken schema + historische 2026 baseline uit jouw Garmin/Strava export</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm btn-primary" id="btnTrendViewPlan">37-Weken Schema</button>
+                <button class="btn btn-sm btn-ghost" id="btnTrendViewHist">2026 Historie (Maanden)</button>
+              </div>
+            </div>
+            <div class="legend-row">
+              <span class="leg"><i style="background:var(--c-swim)"></i>Zwem</span>
+              <span class="leg"><i style="background:var(--c-bike)"></i>Fiets</span>
+              <span class="leg"><i style="background:var(--c-run)"></i>Loop</span>
+              <span class="leg"><i style="background:var(--c-strength)"></i>Kracht (Kine + Upper)</span>
+              <span class="leg"><i style="background:#ffffff;opacity:0.9"></i>Uitgevoerd (lijn/balk)</span>
+            </div>
+            <div class="chart-wrap" id="volumeChart"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Fitness (CTL) • Fatigue (ATL) • Form (TSB)</h2>
+                  <p class="muted">Live vanuit Intervals.icu wellness sync</p>
+                </div>
+              </div>
+              <div class="chart-wrap" id="pmcChart"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Hersteltrends: HRV, Rusthartslag & Body Battery</h2>
+                  <p class="muted">Garmin Forerunner 965 24/7 nachtelijke metingen</p>
+                </div>
+              </div>
+              <div class="chart-wrap" id="recoveryChart"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>🦵 Rechterknie Pijntrend (Tijdens vs. Ochtend)</h2>
+                  <p class="muted">Rode stippellijn = veilige 3/10 ITBS-grens</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="btnExportKine">📋 Kine-rapport</button>
+              </div>
+              <div class="chart-wrap" id="kneeChart"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Recente Activiteiten (Garmin / Strava / Intervals.icu)</h2>
+                  <p class="muted">Laatste 20 uitgevoerde sessies</p>
+                </div>
+              </div>
+              <div class="table-scroll" id="recentActivitiesTable"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: KNIE & REHAB -->
+        <section class="tab-panel" id="tab-rehab">
+          <div class="alert-banner alert-crimson">
+            <div>
+              <strong>⚠️ Belangrijk aandachtspunt uit jouw intake (R-knie ITBS sinds maart 2026 + R-heup/labrum):</strong>
+              Je gaf aan dat pijn na kine-oefeningen soms oploopt tot <b>6–7/10</b>. Bespreek dit met je kinesist: in wetenschappelijke pees-/ITBS-revalidatie mikken we op <b>max. 2–3/10 tijdens oefeningen</b> en <b>binnen 24u volledig terug naar baseline</b>. Kies bij opflakkering voor isometrische kracht (wall sit / Spanish squat) en vermijd heuvels of zwaar fietsverzet!
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Gated Return-to-Run Protocol (Stage 0 → Stage 4)</h2>
+                <p class="muted">Schuif pas door naar een volgende fase zodra ALLE gate-criteria groen zijn afgevinkt</p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btnExportKine2">📋 Overzicht voor Kinesist</button>
+            </div>
+            <div class="stage-grid" id="r2rStages"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card" id="kineRoutinesCard"></div>
+            <div class="card" id="bikefitChecklistCard"></div>
+          </div>
+        </section>
+
+        <!-- TAB 5: SIMULATOR & VOEDING -->
+        <section class="tab-panel" id="tab-simulator">
+          <div class="grid-2">
+            <!-- Knokke-Heist Pacing Simulator -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>🏁 IRONMAN Knokke-Heist Pacing Simulator</h2>
+                  <p class="muted">3,8 km Damse Vaart • 180 km Vlakke Polders (Giant Propel Aero) • 42,2 km Zeedijk</p>
+                </div>
+              </div>
+
+              <div class="sim-result-hero" id="simResultHero"></div>
+
+              <div class="sim-controls">
+                <div class="slider-row">
+                  <div class="slider-label">
+                    <span>🏊 Zwemtempo Damse Vaart (wetsuit)</span>
+                    <strong class="accent-cyan" id="simSwimLbl">1:57 /100m</strong>
+                  </div>
+                  <input type="range" id="simSwimSec" min="100" max="140" value="117" />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-label">
+                    <span>🚴 Verwachte Zomer-FTP (Watt)</span>
+                    <strong class="accent-amber" id="simFtpLbl">255 W</strong>
+                  </div>
+                  <input type="range" id="simFtp" min="200" max="320" value="255" />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-label">
+                    <span>🚴 Fiets Race-Intensiteit (% FTP / IF)</span>
+                    <strong class="accent-amber" id="simIfLbl">71% (181 W)</strong>
+                  </div>
+                  <input type="range" id="simIf" min="62" max="80" value="71" />
+                </div>
+
+                <div class="grid-2-tight">
+                  <div class="field-group">
+                    <label for="simWind">💨 Polderwind-scenario</label>
+                    <select id="simWind" class="input-full">
+                      <option value="calm">Windstil / Licht (2 Bft)</option>
+                      <option value="moderate" selected>Typische Zeebries (3–4 Bft)</option>
+                      <option value="strong">Stevige Polderwind (5 Bft)</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="simRunStrategy">🏃 Zeedijk Marathon-strategie</label>
+                    <select id="simRunStrategy" class="input-full">
+                      <option value="continuous">Continu vlak lopen</option>
+                      <option value="runwalk" selected>Slimme Run/Walk (9' loop / 1' wandel)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-label">
+                    <span>🏃 Gemiddeld Marathon-tempo (Zeedijk)</span>
+                    <strong class="accent-emerald" id="simRunLbl">6:25 /km</strong>
+                  </div>
+                  <input type="range" id="simRunSec" min="290" max="460" value="385" />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-label">
+                    <span>🔄 Wisseltijden T1 + T2 samen</span>
+                    <strong id="simTransLbl">12 min</strong>
+                  </div>
+                  <input type="range" id="simTrans" min="6" max="25" value="12" />
+                </div>
+              </div>
+
+              <div class="sim-splits" id="simSplits"></div>
+            </div>
+
+            <!-- Voeding & Hydratatie Calculator -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>⚡ Voedings- & Hydratatiecalculator</h2>
+                  <p class="muted">Gut-training 45g → 85g/u • 2×950 ml Giant Propel setup • Spierbehoud 80 kg</p>
+                </div>
+              </div>
+
+              <div class="grid-2-tight">
+                <div class="field-group">
+                  <label for="nutDisc">Discipline</label>
+                  <select id="nutDisc" class="input-full">
+                    <option value="bike">Fietsen (Polders / Zwift)</option>
+                    <option value="run">Lopen (Zeedijk / Duurloop)</option>
+                    <option value="race">Volledige Race (Knokke-Heist)</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="nutDur">Duur (uren)</label>
+                  <input type="number" id="nutDur" class="input-full" min="0.5" max="14" step="0.5" value="4.0" />
+                </div>
+                <div class="field-group">
+                  <label for="nutPhase">Gut-training fase</label>
+                  <select id="nutPhase" class="input-full">
+                    <option value="50">Start (jan–feb): 50 g/u</option>
+                    <option value="65" selected>Opbouw (mrt–mei): 65 g/u</option>
+                    <option value="80">Zomer & Race (jul–sep): 80–85 g/u</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="nutTemp">Weer / Temperatuur</label>
+                  <select id="nutTemp" class="input-full">
+                    <option value="cool">Fris / Indoor (&lt; 15°C)</option>
+                    <option value="mild" selected>Aangenaam (15–22°C)</option>
+                    <option value="warm">Warm kustweer (&gt; 22°C)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="nut-output" id="nutOutput"></div>
+
+              <div class="divider"></div>
+              <h3>🍗 Dagelijkse Macro's voor Spierbehoud (80 kg • 11,5% vet)</h3>
+              <div class="macro-grid" id="dailyMacros"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: VRAAG JE COACH -->
+        <section class="tab-panel" id="tab-coach">
+          <div class="card coach-card">
+            <div class="card-header">
+              <div>
+                <h2>🧠 Coach Chatbot (Uitleg & Live Schema Aanpassen!)</h2>
+                <p class="muted">Stel vragen OF geef opdrachten om je schema direct live aan te passen (elk commando heeft een 1-klik Undo-knop!)</p>
+              </div>
+              <span class="pill pill-cyan" id="coachModeBadge">Lokale Coach Agent actief</span>
+            </div>
+
+            <div class="quick-prompts" id="quickPrompts">
+              <button class="chip-btn chip-action" data-q="Ik heb slecht geslapen, kort mijn training van vandaag in naar 45 min">⚡ Kort vandaag in naar 45'</button>
+              <button class="chip-btn chip-action" data-q="Verplaats mijn training van vandaag naar morgen">⚡ Verplaats vandaag → morgen</button>
+              <button class="chip-btn chip-action" data-q="Vervang de training van morgen door 90 min fietsen">⚡ Vervang morgen door 90' fiets</button>
+              <button class="chip-btn chip-action" data-q="Zet deze week op knie-bescherming">⚡ Knie-bescherming deze week</button>
+              <button class="chip-btn" data-q="Waarom staat de training van vandaag op mijn schema?">Waarom vandaag's training?</button>
+              <button class="chip-btn" data-q="Hoe combineer ik mijn 2x Upper Body met zwemmen en spierbehoud?">2× Upper Body & spierbehoud</button>
+              <button class="chip-btn" data-q="Wat moet ik zeker bespreken op mijn bikefit eind januari en voor de 4iiii powermeter?">Bikefit & 4iiii checklist</button>
+              <button class="chip-btn" data-q="Hoe realistisch is onder de 12 uur in Knokke-Heist met mijn huidige niveau?">Is sub-12u realistisch?</button>
+            </div>
+
+            <div class="chat-feed" id="chatFeed"></div>
+
+            <form id="coachForm" class="chat-input-row">
+              <input type="text" id="coachInput" placeholder="Bv. 'Kort woensdag in naar 60 min', 'Voeg vrijdag 45 min upper body toe', of stel een vraag..." autocomplete="off" />
+              <button type="submit" class="btn btn-primary">Verstuur ➤</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 7: INSTELLINGEN & SYNC -->
+        <section class="tab-panel" id="tab-settings">
+          <div class="grid-2">
+            <!-- Intervals.icu Live API -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>📡 Intervals.icu & Garmin Connect Live API</h2>
+                  <p class="muted">100% lokaal op je Mac opgeslagen • tweerichtingskoppeling (pull wellness/activiteiten + push workouts)</p>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="setAthleteId">Intervals.icu Athlete ID (al vooringevuld!)</label>
+                <input type="text" id="setAthleteId" class="input-full" placeholder="i857384" />
+              </div>
+
+              <div class="field-group">
+                <label for="setApiKey">Intervals.icu API Key <span id="apiKeyStatusBadge" class="pill pill-muted">Niet ingesteld</span></label>
+                <input type="password" id="setApiKey" class="input-full" placeholder="Plak hier je API-key uit Developer Settings..." />
+                <small class="muted">Laat leeg om je eerder opgeslagen API-key te behouden. Wordt nooit met derden gedeeld.</small>
+              </div>
+
+              <div class="btn-row wrap">
+                <button class="btn btn-primary" id="btnSaveIntervals">💾 Opslaan</button>
+                <button class="btn btn-ghost" id="btnTestIntervals">🔌 Test Verbinding</button>
+                <button class="btn btn-emerald" id="btnFullSync">↻ Sync Alles (365d + Wellness)</button>
+              </div>
+
+              <div class="sync-log-box" id="syncLogBox">Klaar voor koppeling met Athlete ID i857384.</div>
+
+              <div class="divider"></div>
+              <h3>📱 Gebruik op je iPhone / GSM (zelfde Wi-Fi of Hotspot)</h3>
+              <p class="muted small">Gebruik bij voorkeur de <b>vaste Bonjour-link</b> — die blijft werken zowel thuis als op kot, ook wanneer je Wi-Fi IP-adres verandert! Tik in Safari op <b>Deel → Zet op beginscherm</b>:</p>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <div class="lan-box" id="bonjourUrlBox" style="flex:1;margin-top:0">http://Laptop-van-Axel.local:8765</div>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCopyBonjour">📋 Kopieer</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <div class="lan-box" id="lanUrlBox" style="flex:1;margin-top:0;border-color:var(--border-strong);color:var(--text-soft)">http://localhost:8765</div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnCopyLan">📋 IP</button>
+                </div>
+              </div>
+              <p class="muted small" style="margin-top:8px">💡 <b>Tip:</b> werkt het op kot-Wi-Fi niet door router-isolatie? Zet even je iPhone <i>Persoonlijke Hotspot</i> aan en verbind je Mac, of gebruik het rechtstreekse Wi-Fi IP-adres hierboven.</p>
+            </div>
+
+            <!-- Fysiologie & Zones -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>🎯 Fysiologie & Zones (bijwerken na Feb Fiets-Labotest!)</h2>
+                  <p class="muted">Gebaseerd op Nottebohm loop-labotest (30/01/2026) + Zwift/zwem dec 2026</p>
+                </div>
+              </div>
+
+              <form id="zonesForm">
+                <div class="grid-2-tight">
+                  <div class="field-group">
+                    <label for="setFtp">Fiets FTP (Watt)</label>
+                    <input type="number" id="setFtp" class="input-full" />
+                  </div>
+                  <div class="field-group">
+                    <label for="setCss">Zwem CSS (sec / 100m — 116 = 1:56)</label>
+                    <input type="number" id="setCss" class="input-full" />
+                  </div>
+                  <div class="field-group">
+                    <label for="setHrMax">HRmax (bpm)</label>
+                    <input type="number" id="setHrMax" class="input-full" />
+                  </div>
+                  <div class="field-group">
+                    <label for="setRhr">Rusthartslag baseline (bpm)</label>
+                    <input type="number" id="setRhr" class="input-full" />
+                  </div>
+                  <div class="field-group">
+                    <label for="setLt1">Aerobe Drempel LT1 (bpm)</label>
+                    <input type="number" id="setLt1" class="input-full" />
+                  </div>
+                  <div class="field-group">
+                    <label for="setLt2">Anaerobe Drempel LT2 (bpm)</label>
+                    <input type="number" id="setLt2" class="input-full" />
+                  </div>
+                  <div class="field-group">
+                    <label for="setWeight">Gewicht (kg)</label>
+                    <input type="number" step="0.5" id="setWeight" class="input-full" />
+                  </div>
+                  <div class="field-group">
+                    <label for="setPool">Zwembadlengte</label>
+                    <select id="setPool" class="input-full">
+                      <option value="25">25 meter</option>
+                      <option value="33.33">33,33 meter (vanaf 9 feb)</option>
+                      <option value="50">50 meter</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label for="setGeminiKey">Optioneel: Gratis Gemini API Key (Google AI Studio — voor vrije multi-week AI-aanpassingen in de Chatbot!)</label>
+                  <input type="password" id="setGeminiKey" class="input-full" placeholder="Optioneel — standaard NL-commando's werken ook zonder key!" />
+                </div>
+
+                <button type="submit" class="btn btn-primary full-width">✓ Zones & Profiel Opslaan</button>
+              </form>
+
+              <div class="divider"></div>
+              <h3>📊 Jouw Actuele Watt- & Hartslagzones</h3>
+              <div id="zonesPreviewTable"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Workout Detail / Bewerk Modal -->
+  <div class="modal-backdrop hidden" id="workoutModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="modalTitle">Training Bewerken</h2>
+        <button class="btn-icon" id="btnCloseModal">✕</button>
+      </div>
+      <form id="workoutForm" class="modal-body">
+        <input type="hidden" id="woId" />
+        <div class="grid-2-tight">
+          <div class="field-group">
+            <label for="woTitle">Titel</label>
+            <input type="text" id="woTitle" class="input-full" required />
+          </div>
+          <div class="field-group">
+            <label for="woDate">Datum</label>
+            <input type="date" id="woDate" class="input-full" required />
+          </div>
+          <div class="field-group">
+            <label for="woDiscipline">Discipline</label>
+            <select id="woDiscipline" class="input-full">
+              <option value="swim">🏊 Zwemmen</option>
+              <option value="bike">🚴 Fietsen</option>
+              <option value="run">🏃 Lopen</option>
+              <option value="strength">🦵 Kracht / Kine-Benen</option>
+              <option value="upper">💪 Upper Body (Chest/Back • Shoulders/Arms)</option>
+              <option value="rest">🛌 Rust / Examen</option>
+              <option value="race">🏆 Race</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="woStatus">Status</label>
+            <select id="woStatus" class="input-full">
+              <option value="planned">Gepland</option>
+              <option value="completed">✓ Voltooid</option>
+              <option value="adjusted">⚡ Aangepast</option>
+              <option value="skipped">⏭️ Overgeslagen</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="woDuration">Duur (minuten)</label>
+            <input type="number" id="woDuration" class="input-full" min="0" max="900" />
+          </div>
+          <div class="field-group">
+            <label for="woDistance">Afstand (km)</label>
+            <input type="number" id="woDistance" class="input-full" min="0" max="300" step="0.1" />
+          </div>
+          <div class="field-group">
+            <label for="woZone">Doelzone (Watt / HR / Pace)</label>
+            <input type="text" id="woZone" class="input-full" />
+          </div>
+          <div class="field-group">
+            <label for="woCarbs">Voeding doel (g carbs/uur)</label>
+            <input type="number" id="woCarbs" class="input-full" min="0" max="120" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="woBlocks">Trainingsopbouw & Blokken</label>
+          <textarea id="woBlocks" rows="4"></textarea>
+        </div>
+
+        <div class="field-group">
+          <label for="woNote">Coaching-uitleg ("Waarom?")</label>
+          <textarea id="woNote" rows="2"></textarea>
+        </div>
+
+        <div class="grid-2-tight">
+          <div class="field-group">
+            <label for="woRpe">Sessie-RPE (1–10)</label>
+            <input type="number" id="woRpe" class="input-full" min="1" max="10" placeholder="Optioneel" />
+          </div>
+          <div class="field-group">
+            <label for="woKneePain">Kniepijn tijdens sessie (0–10)</label>
+            <input type="number" id="woKneePain" class="input-full" min="0" max="10" placeholder="0 = pijnvrij" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="woSessionNotes">Jouw notitie achteraf</label>
+          <textarea id="woSessionNotes" rows="2" placeholder="Hoe voelden benen, aero-houding, knie of maag?"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <div class="btn-row">
+            <button type="button" class="btn btn-danger btn-sm" id="btnDeleteWo">🗑️ Verwijder</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnAskCoachWo">🧠 Vraag Coach uitleg</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnPushSingleWo">📡 Push naar Garmin</button>
+          </div>
+          <button type="submit" class="btn btn-primary">💾 Opslaan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Kine Rapport Modal -->
+  <div class="modal-backdrop hidden" id="kineModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2>📋 Samenvatting voor Kinesist</h2>
+        <button class="btn-icon" id="btnCloseKineModal">✕</button>
+      </div>
+      <div class="modal-body" id="kineReportBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="btnCopyKine">📋 Kopieer tekst</button>
+        <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ Print / PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notificatie -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

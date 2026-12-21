@@ -1,0 +1,14 @@
+# Privédata & secrets — NOOIT committen naar GitHub!
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+.env.*
+
+# Python & macOS systeemrommel
+__pycache__/
+*.py[cod]
+.DS_Store
+*.log
