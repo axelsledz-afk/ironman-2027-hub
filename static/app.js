@@ -397,8 +397,8 @@ function renderDashboard() {
     </div>
     <div class="kpi-card" style="--accent:var(--c-swim)">
       <div class="kpi-label">Huidige Week • W${curWk.week_num}/37</div>
-      <div class="kpi-val">${curWk.completed_hours} / ${curWk.planned_hours} u</div>
-      <div class="kpi-sub">${esc(curWk.title)}</div>
+      <div class="kpi-val" title="Effectief gesynct: ${Math.round(curWk.completed_minutes || 0)} min">${curWk.completed_hours} / ${curWk.planned_hours} u</div>
+      <div class="kpi-sub">${esc(curWk.title)} • Gesynct: ${Math.round(curWk.completed_minutes || 0)}'</div>
     </div>
     <div class="kpi-card" style="--accent:var(--c-emerald)">
       <div class="kpi-label">HRV & Rusthartslag</div>
@@ -585,17 +585,20 @@ function renderWeekView() {
   document.getElementById("weekSubheading").textContent =
     `${fmtDateShort(week.start_date)} t/m ${fmtDateShort(week.end_date)} • ${week.phase} • Focus: ${week.focus}`;
 
-  // Bereken totalen per discipline
+  // Bereken geplande totalen per discipline + effectief gepresteerde (gesyncte) uren
   const tot = { swim: 0, bike: 0, run: 0, strength: 0, upper: 0, done: 0 };
   workouts.forEach((wo) => {
     if (tot[wo.discipline] != null) tot[wo.discipline] += wo.duration_min;
-    if (wo.status === "completed") tot.done += (wo.actual_duration_min || wo.duration_min);
+  });
+  const countedDiscs = new Set(["swim", "bike", "run", "strength", "upper"]);
+  (activities || []).forEach((a) => {
+    if (countedDiscs.has(a.discipline)) tot.done += Number(a.duration_min || 0);
   });
   const totalMin = tot.swim + tot.bike + tot.run + tot.strength + tot.upper;
 
   document.getElementById("weekSummaryBar").innerHTML = `
     <span><strong>Totaal gepland:</strong> ${(totalMin / 60).toFixed(1)} u</span>
-    <span><strong>Voltooid:</strong> ${(tot.done / 60).toFixed(1)} u</span>
+    <span><strong>Voltooid (gesynct):</strong> ${(tot.done / 60).toFixed(1)} u <span class="muted small">(${Math.round(tot.done)}')</span></span>
     <span class="accent-cyan">🏊 ${(tot.swim / 60).toFixed(1)}u</span>
     <span class="accent-amber">🚴 ${(tot.bike / 60).toFixed(1)}u</span>
     <span class="accent-emerald">🏃 ${(tot.run / 60).toFixed(1)}u</span>
@@ -800,14 +803,16 @@ function renderVolumeChart() {
       </rect>`;
     });
 
-    // Uitgevoerde uren marker (witte balk links/overlay in plan-modus)
+    // Uitgevoerde uren marker (uitsluitend effectief gesyncte uren)
     if (isPlan) {
-      const actSum = r.actual.swim + r.actual.bike + r.actual.run + r.actual.strength;
+      const actSum = r.actual_minutes != null
+        ? (r.actual_minutes / 60.0)
+        : (r.actual.swim + r.actual.bike + r.actual.run + r.actual.strength);
       if (actSum > 0) {
         const ah = (actSum / maxY) * plotH;
         const ay = padT + plotH - ah;
         svg += `<rect x="${x + barW * 0.25}" y="${ay}" width="${barW * 0.5}" height="${ah}" fill="#FFFFFF" opacity="0.9">
-          <title>W${r.week_num} Uitgevoerd: ${actSum.toFixed(1)}u</title>
+          <title>W${r.week_num} Uitgevoerd (gesynct): ${actSum.toFixed(1)}u (${Math.round(actSum * 60)}')</title>
         </rect>`;
       }
     }

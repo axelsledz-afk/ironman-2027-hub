@@ -1774,7 +1774,6 @@ class IronmanHandler(BaseHTTPRequestHandler):
                     stats = conn.execute(
                         """SELECT
                              SUM(CASE WHEN discipline!='rest' THEN duration_min ELSE 0 END) as plan_min,
-                             SUM(CASE WHEN status='completed' THEN COALESCE(actual_duration_min, duration_min) ELSE 0 END) as done_min,
                              SUM(CASE WHEN discipline='swim' THEN duration_min ELSE 0 END) as swim_min,
                              SUM(CASE WHEN discipline='bike' THEN duration_min ELSE 0 END) as bike_min,
                              SUM(CASE WHEN discipline='run' THEN duration_min ELSE 0 END) as run_min,
@@ -1784,8 +1783,17 @@ class IronmanHandler(BaseHTTPRequestHandler):
                            FROM workouts WHERE week_num=?""",
                         (wd["week_num"],)
                     ).fetchone()
+                    act_done = conn.execute(
+                        """SELECT COALESCE(SUM(duration_min), 0) as done_min
+                           FROM activities
+                           WHERE date >= ? AND date <= ?
+                             AND discipline IN ('swim','bike','run','strength','upper')""",
+                        (wd["start_date"], wd["end_date"])
+                    ).fetchone()
+                    act_done_min = float(act_done["done_min"] or 0)
                     wd["planned_hours"] = round((stats["plan_min"] or 0) / 60.0, 1)
-                    wd["completed_hours"] = round((stats["done_min"] or 0) / 60.0, 1)
+                    wd["completed_minutes"] = round(act_done_min, 1)
+                    wd["completed_hours"] = round(act_done_min / 60.0, 1)
                     wd["swim_hours"] = round((stats["swim_min"] or 0) / 60.0, 1)
                     wd["bike_hours"] = round((stats["bike_min"] or 0) / 60.0, 1)
                     wd["run_hours"] = round((stats["run_min"] or 0) / 60.0, 1)
@@ -1875,20 +1883,12 @@ class IronmanHandler(BaseHTTPRequestHandler):
                            FROM activities WHERE date >= ? AND date <= ?""",
                         (wd["start_date"], wd["end_date"])
                     ).fetchone()
-                    # Ook handmatig voltooide workouts zonder gekoppelde activiteit meenemen
-                    done_wo = conn.execute(
-                        """SELECT
-                             SUM(CASE WHEN discipline='swim' THEN COALESCE(actual_duration_min, duration_min) ELSE 0 END) as swim,
-                             SUM(CASE WHEN discipline='bike' THEN COALESCE(actual_duration_min, duration_min) ELSE 0 END) as bike,
-                             SUM(CASE WHEN discipline='run' THEN COALESCE(actual_duration_min, duration_min) ELSE 0 END) as run,
-                             SUM(CASE WHEN discipline IN ('strength','upper') THEN COALESCE(actual_duration_min, duration_min) ELSE 0 END) as strength
-                           FROM workouts WHERE week_num=? AND status='completed'""",
-                        (wd["week_num"],)
-                    ).fetchone()
-                    act_swim = max((a["swim"] or 0), (done_wo["swim"] or 0))
-                    act_bike = max((a["bike"] or 0), (done_wo["bike"] or 0))
-                    act_run = max((a["run"] or 0), (done_wo["run"] or 0))
-                    act_str = max((a["strength"] or 0), (done_wo["strength"] or 0))
+                    # Effectief gepresteerde uren: uitsluitend de echt gesyncte activiteiten (nooit geplande duur!)
+                    act_swim = float(a["swim"] or 0)
+                    act_bike = float(a["bike"] or 0)
+                    act_run = float(a["run"] or 0)
+                    act_str = float(a["strength"] or 0)
+                    act_total_min = act_swim + act_bike + act_run + act_str
                     weekly_plan.append({
                         "week_num": wd["week_num"],
                         "start_date": wd["start_date"],
@@ -1905,6 +1905,7 @@ class IronmanHandler(BaseHTTPRequestHandler):
                             "run": round(act_run / 60.0, 2),
                             "strength": round(act_str / 60.0, 2),
                         },
+                        "actual_minutes": round(act_total_min, 1),
                     })
 
                 # 2. Historische 2026 maandelijkse baseline (uit CSV + Intervals)
