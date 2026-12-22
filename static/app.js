@@ -8,6 +8,7 @@ const STATE = {
   trendMode: "plan", // plan | hist
   draggedWorkoutId: null,
   activeWorkoutForCoach: null,
+  sundayBannerDismissed: false,
 };
 
 const DISC_META = {
@@ -88,6 +89,20 @@ function fmtDateShort(iso) {
   return `${parseInt(d, 10)} ${months[parseInt(m, 10)]}`;
 }
 
+function localTodayIso() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function isSundayExportDue(storage) {
+  if (!storage) return false;
+  const isLocalSunday = new Date().getDay() === 0;
+  return isLocalSunday && (storage.last_export_date || "") !== localTodayIso();
+}
+
 function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -164,9 +179,151 @@ async function loadBootstrap() {
   }
 
   renderDashboard();
+  renderStorageAndBackupUI();
   renderRoadmap();
   renderRehab();
   renderSettings();
+}
+
+function renderStorageAndBackupUI() {
+  const st = STATE.bootstrap?.storage;
+  if (!st) return;
+
+  const sundayDue = isSundayExportDue(st);
+  const storageAlert = document.getElementById("storageAlertBanner");
+  const sundayBanner = document.getElementById("sundayExportBanner");
+  const sidebarHint = document.getElementById("sidebarSundayHint");
+
+  if (storageAlert) {
+    if (st.is_cloud && !st.db_dir_is_mount) {
+      storageAlert.classList.remove("hidden");
+      storageAlert.innerHTML = `
+        <div style="flex:1;min-width:220px">
+          <strong>⚠️ Let op: je Railway Volume (<code>/data</code>) lijkt nog niet gekoppeld!</strong><br/>
+          Je database staat nu in tijdelijke opslag (${esc(st.db_path)}) en wordt bij elke app-update gewist. Koppel in Railway eerst een Volume met mount path <code>/data</code> aan <code>ironman-2027-hub</code>.
+        </div>
+        <div class="btn-row wrap">
+          <button type="button" class="btn btn-danger btn-sm" onclick="downloadBackupJson()">💾 Export backup nu</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="switchTab('settings')">⚙️ Bekijk status</button>
+        </div>
+      `;
+    } else {
+      storageAlert.classList.add("hidden");
+      storageAlert.innerHTML = "";
+    }
+  }
+
+  if (sundayBanner) {
+    if (sundayDue && !STATE.sundayBannerDismissed) {
+      sundayBanner.classList.remove("hidden");
+      sundayBanner.innerHTML = `
+        <div style="flex:1;min-width:220px">
+          <strong>📅 Zondag-check: tijd voor je wekelijkse backup!</strong><br/>
+          Klik één keer om al je check-ins, verplaatste trainingen, tags &amp; trends op te slaan in je <code>IRONMAN</code>-map — veilig én handig voor je weekoverzicht.
+        </div>
+        <div class="btn-row wrap">
+          <button type="button" class="btn btn-primary btn-sm" onclick="downloadBackupJson()">💾 Export weekdata (JSON)</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="dismissSundayBanner()">Later</button>
+        </div>
+      `;
+    } else {
+      sundayBanner.classList.add("hidden");
+      sundayBanner.innerHTML = "";
+    }
+  }
+
+  if (sidebarHint) {
+    sidebarHint.classList.toggle("hidden", !sundayDue);
+  }
+
+  const box = document.getElementById("storageStatusBox");
+  if (box) {
+    let pillHtml = "";
+    if (st.db_dir_is_mount) {
+      pillHtml = `<span class="pill pill-emerald">✓ Persistente opslag actief (${esc(st.db_dir)})</span>`;
+    } else if (st.is_cloud) {
+      pillHtml = `<span class="pill pill-crimson">⚠️ Tijdelijke opslag — geen /data volume gekoppeld!</span>`;
+    } else {
+      pillHtml = `<span class="pill pill-cyan">💻 Lokale opslag (Mac)</span>`;
+    }
+    const expTxt = st.last_export_at
+      ? `${esc(st.last_export_at)}${sundayDue ? " • <b style='color:#FCD34D'>vandaag (zondag) opnieuw aanbevolen</b>" : ""}`
+      : (sundayDue ? "<b style='color:#FCD34D'>Nog nooit — vandaag (zondag) aanbevolen!</b>" : "Nog nooit");
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        ${pillHtml}
+        <span class="muted small">${st.db_size_kb} KB</span>
+      </div>
+      <div class="small muted">Pad: <code style="color:var(--text-soft)">${esc(st.db_path)}</code></div>
+      <div class="small">Opgeslagen: <b>${st.checkins_count}</b> check-ins • <b>${st.workouts_modified_count}</b> gewijzigde/voltooide trainingen • <b>${st.activities_count}</b> activiteiten</div>
+      <div class="small">Laatste export: ${expTxt}</div>
+    `;
+  }
+}
+
+window.dismissSundayBanner = function () {
+  STATE.sundayBannerDismissed = true;
+  const el = document.getElementById("sundayExportBanner");
+  if (el) el.classList.add("hidden");
+};
+
+window.downloadBackupJson = async function () {
+  try {
+    const todayIso = localTodayIso();
+    toast("💾 Backup wordt samengesteld...");
+    const res = await fetch(`/api/export/backup?client_date=${encodeURIComponent(todayIso)}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Export mislukt (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ironman_backup_${todayIso}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    STATE.sundayBannerDismissed = false;
+    toast(`✓ Backup gedownload: ironman_backup_${todayIso}.json`);
+    await loadBootstrap();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+async function handleImportBackupFile(ev) {
+  const file = ev.target.files?.[0];
+  ev.target.value = "";
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const payload = JSON.parse(text);
+    const ciCnt = Array.isArray(payload.checkins) ? payload.checkins.length : 0;
+    const woCnt = Array.isArray(payload.workouts) ? payload.workouts.length : 0;
+    const actCnt = Array.isArray(payload.activities) ? payload.activities.length : 0;
+    const ok = window.confirm(
+      `Backup terugzetten uit "${file.name}"?\n\n` +
+      `• ${ciCnt} check-in(s)\n` +
+      `• ${woCnt} training(en) (incl. verplaatste dagen & notities)\n` +
+      `• ${actCnt} activiteiten (incl. kracht-tags)\n\n` +
+      `Je opgeslagen API-keys blijven gewoon behouden.`
+    );
+    if (!ok) return;
+    const res = await api("/api/export/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    toast(`✓ ${res.message}`);
+    await loadBootstrap();
+    await loadWeek(STATE.selectedWeek);
+    if (STATE.trends) await loadTrends();
+  } catch (e) {
+    toast(`Backup terugzetten mislukt: ${e.message}`, true);
+  }
 }
 
 function loadCheckinIntoForm(ci) {
@@ -1322,8 +1479,14 @@ function bindEvents() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Quick sync sidebar
+  // Quick sync & backup sidebar/settings
   document.getElementById("btnQuickSync").addEventListener("click", runFullSync);
+  document.getElementById("btnSidebarExport").addEventListener("click", downloadBackupJson);
+  document.getElementById("btnSettingsExport").addEventListener("click", downloadBackupJson);
+  document.getElementById("btnSettingsImport").addEventListener("click", () => {
+    document.getElementById("importBackupFile").click();
+  });
+  document.getElementById("importBackupFile").addEventListener("change", handleImportBackupFile);
 
   // Check-in sliders live labels
   const sliders = [

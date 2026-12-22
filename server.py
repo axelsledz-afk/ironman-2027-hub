@@ -158,6 +158,221 @@ def get_bonjour_host():
     return hn if hn.endswith(".local") else f"{hn}.local"
 
 
+def get_storage_status(conn):
+    abs_db = os.path.abspath(DB_PATH)
+    db_dir = os.path.dirname(abs_db)
+    is_mount = bool(os.path.ismount(db_dir)) if os.path.exists(db_dir) else False
+    vol_env = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "").strip()
+    is_railway = bool(
+        os.environ.get("RAILWAY_ENVIRONMENT")
+        or os.environ.get("RAILWAY_PROJECT_ID")
+        or os.environ.get("RAILWAY_SERVICE_ID")
+    )
+    is_cloud = is_railway or db_dir == "/data"
+    size_bytes = os.path.getsize(abs_db) if os.path.exists(abs_db) else 0
+    checkins_cnt = conn.execute("SELECT COUNT(*) FROM checkins").fetchone()[0]
+    wo_total = conn.execute("SELECT COUNT(*) FROM workouts").fetchone()[0]
+    wo_modified = conn.execute(
+        """SELECT COUNT(*) FROM workouts
+           WHERE status != 'planned' OR rpe IS NOT NULL OR knee_pain IS NOT NULL
+              OR (session_notes IS NOT NULL AND session_notes != '')"""
+    ).fetchone()[0]
+    acts_cnt = conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0]
+    well_cnt = conn.execute("SELECT COUNT(*) FROM wellness").fetchone()[0]
+    settings = get_all_settings(conn)
+    last_export_date = (settings.get("last_export_date") or "").strip()
+    last_export_at = (settings.get("last_export_at") or "").strip()
+    today_iso = date.today().isoformat()
+    is_sunday = date.today().weekday() == 6
+    return {
+        "db_path": abs_db,
+        "db_dir": db_dir,
+        "db_dir_is_mount": is_mount,
+        "railway_volume_mount_path": vol_env,
+        "is_railway": is_railway,
+        "is_cloud": is_cloud,
+        "db_size_kb": round(size_bytes / 1024.0, 1),
+        "checkins_count": checkins_cnt,
+        "workouts_count": wo_total,
+        "workouts_modified_count": wo_modified,
+        "activities_count": acts_cnt,
+        "wellness_count": well_cnt,
+        "last_export_date": last_export_date,
+        "last_export_at": last_export_at,
+        "is_sunday": is_sunday,
+        "is_sunday_export_due": is_sunday and last_export_date != today_iso,
+    }
+
+
+def build_backup_payload(conn):
+    """Bouwt een schone, herstelbare JSON-backup zonder geheime API-keys of zware raw_json."""
+    secret_keys = {"intervals_api_key", "gemini_api_key"}
+    settings_rows = conn.execute("SELECT key, value FROM settings ORDER BY key").fetchall()
+    safe_settings = {r["key"]: r["value"] for r in settings_rows if r["key"] not in secret_keys}
+
+    checkins = [dict(r) for r in conn.execute("SELECT * FROM checkins ORDER BY date").fetchall()]
+    workouts = [dict(r) for r in conn.execute("SELECT * FROM workouts ORDER BY date, id").fetchall()]
+    activities = [dict(r) for r in conn.execute("SELECT * FROM activities ORDER BY date, start_time").fetchall()]
+    wellness = [
+        dict(r) for r in conn.execute(
+            """SELECT date, source, hrv, resting_hr, sleep_secs, sleep_score,
+                      body_battery_max, body_battery_min, stress, ctl, atl, tsb,
+                      ramp_rate, weight
+               FROM wellness ORDER BY date"""
+        ).fetchall()
+    ]
+    rehab_progress = [dict(r) for r in conn.execute("SELECT * FROM rehab_progress").fetchall()]
+    coach_undo_log = [dict(r) for r in conn.execute("SELECT * FROM coach_undo_log ORDER BY id DESC LIMIT 30").fetchall()]
+
+    return {
+        "schema_version": 1,
+        "app": "IRONMAN Knokke-Heist 2027 Training Hub",
+        "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "storage": get_storage_status(conn),
+        "settings": safe_settings,
+        "checkins": checkins,
+        "workouts": workouts,
+        "activities": activities,
+        "wellness": wellness,
+        "rehab_progress": rehab_progress,
+        "coach_undo_log": coach_undo_log,
+    }
+
+
+def restore_backup_payload(conn, payload):
+    """Zet een JSON-backup veilig en atomair terug zonder opgeslagen API-keys te wissen."""
+    if not isinstance(payload, dict):
+        raise ValueError("Ongeldig backup-bestand (verwacht JSON-object).")
+    has_known = any(k in payload for k in ("checkins", "workouts", "activities", "wellness", "rehab_progress", "settings"))
+    if not has_known:
+        raise ValueError("Dit JSON-bestand lijkt geen IRONMAN backup te zijn.")
+
+    secret_keys = {"intervals_api_key", "gemini_api_key"}
+    counts = {"settings": 0, "checkins": 0, "workouts": 0, "activities": 0, "wellness": 0, "rehab_progress": 0}
+
+    try:
+        conn.execute("BEGIN")
+
+        if isinstance(payload.get("settings"), dict):
+            for k, v in payload["settings"].items():
+                if k in secret_keys:
+                    continue
+                if k is None or v is None:
+                    continue
+                conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (str(k), str(v)))
+                counts["settings"] += 1
+
+        if isinstance(payload.get("checkins"), list):
+            for ci in payload["checkins"]:
+                if not isinstance(ci, dict) or not ci.get("date"):
+                    continue
+                conn.execute(
+                    """INSERT OR REPLACE INTO checkins
+                       (date, rpe, feel, knee_pain_during, knee_pain_24h, sleep_feel, exam_stress, notes, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        ci["date"], ci.get("rpe"), ci.get("feel"), ci.get("knee_pain_during"),
+                        ci.get("knee_pain_24h"), ci.get("sleep_feel"), ci.get("exam_stress"),
+                        ci.get("notes", ""), ci.get("updated_at") or datetime.now().isoformat(),
+                    )
+                )
+                counts["checkins"] += 1
+
+        if isinstance(payload.get("workouts"), list) and len(payload["workouts"]) > 0:
+            conn.execute("DELETE FROM workouts")
+            for wo in payload["workouts"]:
+                if not isinstance(wo, dict) or not wo.get("date"):
+                    continue
+                conn.execute(
+                    """INSERT OR REPLACE INTO workouts
+                       (id, external_id, week_num, date, day_of_week, discipline, title, duration_min,
+                        distance_km, zone_target, blocks, coaching_note, intervals_desc,
+                        is_key, knee_flag, carbs_g_hr, status, actual_duration_min, actual_distance_km,
+                        rpe, knee_pain, session_notes, intervals_event_id)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        wo.get("id"), wo.get("external_id"), wo.get("week_num"), wo["date"],
+                        wo.get("day_of_week"), wo.get("discipline", "rest"), wo.get("title", ""),
+                        int(wo.get("duration_min") or 0), float(wo.get("distance_km") or 0),
+                        wo.get("zone_target", ""), wo.get("blocks", ""), wo.get("coaching_note", ""),
+                        wo.get("intervals_desc", ""), int(wo.get("is_key") or 0),
+                        int(wo.get("knee_flag") or 0), int(wo.get("carbs_g_hr") or 0),
+                        wo.get("status") or "planned", wo.get("actual_duration_min"),
+                        wo.get("actual_distance_km"), wo.get("rpe"), wo.get("knee_pain"),
+                        wo.get("session_notes"), wo.get("intervals_event_id"),
+                    )
+                )
+                counts["workouts"] += 1
+
+        if isinstance(payload.get("activities"), list):
+            for a in payload["activities"]:
+                if not isinstance(a, dict) or not a.get("id"):
+                    continue
+                conn.execute(
+                    """INSERT OR REPLACE INTO activities
+                       (id, source, date, start_time, discipline, raw_type, name, duration_min,
+                        distance_km, avg_hr, max_hr, avg_watts, np_watts, training_load, pace_str,
+                        strength_type, manual_discipline)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        a["id"], a.get("source", "backup"), a.get("date", ""), a.get("start_time", ""),
+                        a.get("discipline", "other"), a.get("raw_type", ""), a.get("name", ""),
+                        a.get("duration_min"), a.get("distance_km"), a.get("avg_hr"), a.get("max_hr"),
+                        a.get("avg_watts"), a.get("np_watts"), a.get("training_load"), a.get("pace_str", ""),
+                        a.get("strength_type", "") or "", int(a.get("manual_discipline") or 0),
+                    )
+                )
+                counts["activities"] += 1
+
+        if isinstance(payload.get("wellness"), list):
+            for w in payload["wellness"]:
+                if not isinstance(w, dict) or not w.get("date"):
+                    continue
+                conn.execute(
+                    """INSERT INTO wellness
+                       (date, source, hrv, resting_hr, sleep_secs, sleep_score,
+                        body_battery_max, body_battery_min, stress, ctl, atl, tsb, ramp_rate, weight, raw_json)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                       ON CONFLICT(date) DO UPDATE SET
+                        source=excluded.source,
+                        hrv=COALESCE(excluded.hrv, wellness.hrv),
+                        resting_hr=COALESCE(excluded.resting_hr, wellness.resting_hr),
+                        sleep_secs=COALESCE(excluded.sleep_secs, wellness.sleep_secs),
+                        sleep_score=COALESCE(excluded.sleep_score, wellness.sleep_score),
+                        body_battery_max=COALESCE(excluded.body_battery_max, wellness.body_battery_max),
+                        body_battery_min=COALESCE(excluded.body_battery_min, wellness.body_battery_min),
+                        stress=COALESCE(excluded.stress, wellness.stress),
+                        ctl=COALESCE(excluded.ctl, wellness.ctl),
+                        atl=COALESCE(excluded.atl, wellness.atl),
+                        tsb=COALESCE(excluded.tsb, wellness.tsb),
+                        ramp_rate=COALESCE(excluded.ramp_rate, wellness.ramp_rate),
+                        weight=COALESCE(excluded.weight, wellness.weight)""",
+                    (
+                        w["date"], w.get("source", "backup"), w.get("hrv"), w.get("resting_hr"),
+                        w.get("sleep_secs"), w.get("sleep_score"), w.get("body_battery_max"),
+                        w.get("body_battery_min"), w.get("stress"), w.get("ctl"), w.get("atl"),
+                        w.get("tsb"), w.get("ramp_rate"), w.get("weight"),
+                    )
+                )
+                counts["wellness"] += 1
+
+        if isinstance(payload.get("rehab_progress"), list):
+            for rp in payload["rehab_progress"]:
+                if not isinstance(rp, dict) or not rp.get("id") or not rp.get("data_json"):
+                    continue
+                conn.execute(
+                    "INSERT OR REPLACE INTO rehab_progress (id, data_json, updated_at) VALUES (?, ?, ?)",
+                    (rp["id"], rp["data_json"], rp.get("updated_at") or datetime.now().isoformat())
+                )
+                counts["rehab_progress"] += 1
+
+        conn.commit()
+        return counts
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def get_current_week_num(ref_date=None):
     d = ref_date or date.today()
     if d < START_MONDAY:
@@ -1597,6 +1812,7 @@ class IronmanHandler(BaseHTTPRequestHandler):
                     "milestones": MILESTONES,
                     "rehab": rehab,
                     "readiness": readiness,
+                    "storage": get_storage_status(conn),
                 })
 
             elif path.startswith("/api/week/"):
@@ -1735,6 +1951,30 @@ class IronmanHandler(BaseHTTPRequestHandler):
                     "checkins": checkins,
                     "recent_activities": recent_acts,
                 })
+
+            elif path == "/api/export/backup":
+                qs = urllib.parse.parse_qs(parsed.query)
+                raw_cd = (qs.get("client_date", [""])[0] or "").strip()
+                export_date = date.today().isoformat()
+                if raw_cd:
+                    try:
+                        export_date = date.fromisoformat(raw_cd).isoformat()
+                    except ValueError:
+                        pass
+                export_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+                conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('last_export_date', ?)", (export_date,))
+                conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('last_export_at', ?)", (export_at,))
+                conn.commit()
+                payload = build_backup_payload(conn)
+                raw = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+                fname = f"ironman_backup_{export_date}.json"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
 
             elif path == "/api/export/kine-report":
                 checkins = [
@@ -1944,6 +2184,17 @@ class IronmanHandler(BaseHTTPRequestHandler):
                 res = push_workouts_to_intervals(conn, [dict(r)])
                 self._send_json(res)
 
+            elif path == "/api/export/import":
+                counts = restore_backup_payload(conn, body)
+                self._send_json({
+                    "ok": True,
+                    "restored": counts,
+                    "message": (
+                        f"Backup hersteld: {counts['checkins']} check-ins, "
+                        f"{counts['workouts']} trainingen, {counts['activities']} activiteiten."
+                    ),
+                })
+
             elif path == "/api/coach/ask":
                 q = (body.get("question") or "").strip()
                 wo_id = body.get("workout_id")
@@ -2106,11 +2357,21 @@ class IronmanHandler(BaseHTTPRequestHandler):
 
 def run_server():
     init_db(reset_plan=False)
+    conn = get_db()
+    try:
+        st = get_storage_status(conn)
+    finally:
+        conn.close()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), IronmanHandler)
     lan = get_lan_ip()
     bonjour = get_bonjour_host()
+    mount_txt = "JA (persistent volume)" if st["db_dir_is_mount"] else ("NEE (TIJDELIJKE opslag! Koppel Railway Volume op /data!)" if st["is_cloud"] else "lokaal (Mac)")
     print(f"=======================================================")
     print(f"  IRONMAN Knokke-Heist 2027 — Axel's Training Hub")
+    print(f"  Database:         {st['db_path']} ({st['db_size_kb']} KB)")
+    print(f"  Volume mount:     {mount_txt}")
+    print(f"  Data geladen:     {st['checkins_count']} check-ins • {st['workouts_count']} trainingen • {st['activities_count']} activiteiten")
+    print(f"  Laatste export:   {st['last_export_at'] or 'nog nooit'}")
     print(f"  Mac:              http://localhost:{PORT}")
     print(f"  iPhone (vast!):   http://{bonjour}:{PORT}")
     print(f"  iPhone (Wi-Fi):   http://{lan}:{PORT}")

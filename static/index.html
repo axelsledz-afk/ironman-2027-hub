@@ -53,6 +53,8 @@
           <span id="syncText">Intervals.icu niet gesynct</span>
         </div>
         <button class="btn btn-primary btn-sm full-width" id="btnQuickSync">↻ Sync Intervals.icu</button>
+        <button class="btn btn-ghost btn-sm full-width" id="btnSidebarExport">💾 Export / Backup</button>
+        <div class="sidebar-export-hint hidden" id="sidebarSundayHint">📅 Zondag: backup aanbevolen</div>
       </div>
     </aside>
 
@@ -78,6 +80,8 @@
       <main class="content" id="mainContent">
         <!-- TAB 1: DASHBOARD -->
         <section class="tab-panel active" id="tab-dashboard">
+          <div class="alert-banner alert-crimson alert-banner-row hidden" id="storageAlertBanner"></div>
+          <div class="alert-banner alert-amber alert-banner-row hidden" id="sundayExportBanner"></div>
           <div class="kpi-grid" id="dashKpis"></div>
 
           <div class="grid-2-uneven">
@@ -506,6 +510,16 @@
                 </div>
               </div>
               <p class="muted small" style="margin-top:8px">💡 <b>Tip:</b> werkt het op kot-Wi-Fi niet door router-isolatie? Zet even je iPhone <i>Persoonlijke Hotspot</i> aan en verbind je Mac, of gebruik het rechtstreekse Wi-Fi IP-adres hierboven.</p>
+
+              <div class="divider"></div>
+              <h3>💾 Opslagstatus &amp; Wekelijkse Backup</h3>
+              <div class="storage-status-box" id="storageStatusBox">Opslagstatus laden...</div>
+              <div class="btn-row wrap" style="margin-top:10px">
+                <button type="button" class="btn btn-primary btn-sm" id="btnSettingsExport">💾 Export / Backup (JSON)</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnSettingsImport">📥 Backup terugzetten (JSON)</button>
+                <input type="file" id="importBackupFile" accept=".json,application/json" class="hidden" />
+              </div>
+              <p class="muted small" style="margin-top:8px">📅 <b>Elke zondag aanbevolen:</b> download een backup (zonder geheime API-keys) en bewaar hem in je <code>IRONMAN</code>-map — zo ben je nooit data kwijt én kan je coach hem week per week nalezen.</p>
             </div>
 
             <!-- Fysiologie & Zones -->

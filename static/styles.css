@@ -688,6 +688,36 @@ input[type="range"] {
   border: 1px solid rgba(244, 63, 94, 0.4);
   color: #FFE4E6;
 }
+.alert-amber {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #FEF3C7;
+}
+.alert-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.sidebar-export-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: #FCD34D;
+  text-align: center;
+}
+.storage-status-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 12px;
+  font-size: 12.2px;
+  color: var(--text-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hidden { display: none !important; }
 
 .stage-grid {
   display: grid;
