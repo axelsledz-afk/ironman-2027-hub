@@ -102,9 +102,18 @@ def get_ssl_context():
 # ---------------------------------------------------------------------------
 # Database Helpers
 # ---------------------------------------------------------------------------
+def _ensure_activity_columns(conn):
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(activities)").fetchall()}
+    if "strength_type" not in cols:
+        conn.execute("ALTER TABLE activities ADD COLUMN strength_type TEXT DEFAULT ''")
+    if "manual_discipline" not in cols:
+        conn.execute("ALTER TABLE activities ADD COLUMN manual_discipline INTEGER DEFAULT 0")
+
+
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    _ensure_activity_columns(conn)
     return conn
 
 
@@ -628,6 +637,8 @@ def sync_from_intervals(conn):
             d = start_local[:10]
             raw_type = a.get("type") or "Other"
             tl = raw_type.lower()
+            act_name = a.get("name") or raw_type
+            strength_type = ""
             if "ride" in tl or "cycl" in tl:
                 disc = "bike"
             elif "swim" in tl:
@@ -635,7 +646,16 @@ def sync_from_intervals(conn):
             elif "run" in tl:
                 disc = "run"
             elif "weight" in tl or "strength" in tl or "workout" in tl:
-                disc = "strength"
+                nl = act_name.lower()
+                if any(k in nl for k in ("upper", "chest", "back", "shoulder", "arm", "boven", "borst", "rug", "schouder")):
+                    disc = "upper"
+                    strength_type = "upper"
+                elif any(k in nl for k in ("leg", "been", "benen", "kine", "glute", "hamstring", "core", "onder")):
+                    disc = "strength"
+                    strength_type = "legs_core"
+                else:
+                    disc = "strength"
+                    strength_type = ""
             else:
                 disc = "other"
 
@@ -654,8 +674,9 @@ def sync_from_intervals(conn):
             conn.execute(
                 """INSERT INTO activities
                    (id, source, date, start_time, discipline, raw_type, name, duration_min,
-                    distance_km, avg_hr, max_hr, avg_watts, np_watts, training_load, pace_str)
-                   VALUES (?, 'intervals', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    distance_km, avg_hr, max_hr, avg_watts, np_watts, training_load, pace_str,
+                    strength_type, manual_discipline)
+                   VALUES (?, 'intervals', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
                    ON CONFLICT(id) DO UPDATE SET
                     duration_min=excluded.duration_min,
                     distance_km=excluded.distance_km,
@@ -664,13 +685,16 @@ def sync_from_intervals(conn):
                     avg_watts=excluded.avg_watts,
                     np_watts=excluded.np_watts,
                     training_load=excluded.training_load,
-                    pace_str=excluded.pace_str""",
+                    pace_str=excluded.pace_str,
+                    discipline=CASE WHEN activities.manual_discipline=1 THEN activities.discipline ELSE excluded.discipline END,
+                    strength_type=CASE WHEN activities.manual_discipline=1 THEN activities.strength_type ELSE excluded.strength_type END""",
                 (
                     f"icu_{act_id}", d, start_local, disc, raw_type,
-                    a.get("name") or raw_type, round(moving_s / 60.0, 1),
+                    act_name, round(moving_s / 60.0, 1),
                     round(dist_m / 1000.0, 2), a.get("average_heartrate"),
                     a.get("max_heartrate"), a.get("icu_average_watts") or a.get("average_watts"),
-                    a.get("icu_weighted_avg_watts"), a.get("icu_training_load"), pace_str
+                    a.get("icu_weighted_avg_watts"), a.get("icu_training_load"), pace_str,
+                    strength_type
                 )
             )
             a_count += 1
@@ -1631,7 +1655,7 @@ class IronmanHandler(BaseHTTPRequestHandler):
                              SUM(CASE WHEN discipline='swim' THEN duration_min ELSE 0 END) as swim,
                              SUM(CASE WHEN discipline='bike' THEN duration_min ELSE 0 END) as bike,
                              SUM(CASE WHEN discipline='run' THEN duration_min ELSE 0 END) as run,
-                             SUM(CASE WHEN discipline='strength' THEN duration_min ELSE 0 END) as strength
+                             SUM(CASE WHEN discipline IN ('strength','upper') THEN duration_min ELSE 0 END) as strength
                            FROM activities WHERE date >= ? AND date <= ?""",
                         (wd["start_date"], wd["end_date"])
                     ).fetchone()
@@ -1674,7 +1698,7 @@ class IronmanHandler(BaseHTTPRequestHandler):
                               ROUND(SUM(CASE WHEN discipline='swim' THEN duration_min ELSE 0 END)/60.0, 1) as swim,
                               ROUND(SUM(CASE WHEN discipline='bike' THEN duration_min ELSE 0 END)/60.0, 1) as bike,
                               ROUND(SUM(CASE WHEN discipline='run' THEN duration_min ELSE 0 END)/60.0, 1) as run,
-                              ROUND(SUM(CASE WHEN discipline='strength' THEN duration_min ELSE 0 END)/60.0, 1) as strength,
+                              ROUND(SUM(CASE WHEN discipline IN ('strength','upper') THEN duration_min ELSE 0 END)/60.0, 1) as strength,
                               ROUND(SUM(duration_min)/60.0, 1) as total,
                               COUNT(*) as cnt
                        FROM activities
@@ -1950,7 +1974,35 @@ class IronmanHandler(BaseHTTPRequestHandler):
         try:
             body = self._read_json()
 
-            if path.startswith("/api/workouts/"):
+            if path.startswith("/api/activities/"):
+                act_id = urllib.parse.unquote(path.split("/", 3)[3])
+                row = conn.execute("SELECT * FROM activities WHERE id=?", (act_id,)).fetchone()
+                if not row:
+                    return self._send_json({"error": "Activiteit niet gevonden"}, 404)
+                st = str(body.get("strength_type", "") or "").strip()
+                if st not in ("", "legs_core", "upper"):
+                    return self._send_json({"error": "Ongeldig type krachttraining"}, 400)
+                new_disc = "upper" if st == "upper" else "strength"
+                conn.execute(
+                    "UPDATE activities SET discipline=?, strength_type=?, manual_discipline=1 WHERE id=?",
+                    (new_disc, st, act_id)
+                )
+                if st in ("legs_core", "upper") and row["date"] >= START_MONDAY.isoformat():
+                    target_disc = "upper" if st == "upper" else "strength"
+                    match = conn.execute(
+                        "SELECT id FROM workouts WHERE date=? AND discipline=? AND status='planned' ORDER BY id LIMIT 1",
+                        (row["date"], target_disc)
+                    ).fetchone()
+                    if match:
+                        conn.execute(
+                            "UPDATE workouts SET status='completed', actual_duration_min=?, actual_distance_km=? WHERE id=?",
+                            (int(round(row["duration_min"] or 0)), round(row["distance_km"] or 0, 2), match["id"])
+                        )
+                conn.commit()
+                updated = dict(conn.execute("SELECT * FROM activities WHERE id=?", (act_id,)).fetchone())
+                self._send_json({"ok": True, "activity": updated})
+
+            elif path.startswith("/api/workouts/"):
                 wo_id = int(path.split("/")[3])
                 row = conn.execute("SELECT * FROM workouts WHERE id=?", (wo_id,)).fetchone()
                 if not row:

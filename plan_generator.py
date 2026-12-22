@@ -949,7 +949,8 @@ def init_db(reset_plan=False):
         CREATE TABLE IF NOT EXISTS activities (
             id TEXT PRIMARY KEY, source TEXT, date TEXT, start_time TEXT, discipline TEXT,
             raw_type TEXT, name TEXT, duration_min REAL, distance_km REAL, avg_hr REAL,
-            max_hr REAL, avg_watts REAL, np_watts REAL, training_load REAL, pace_str TEXT
+            max_hr REAL, avg_watts REAL, np_watts REAL, training_load REAL, pace_str TEXT,
+            strength_type TEXT DEFAULT '', manual_discipline INTEGER DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS wellness (
             date TEXT PRIMARY KEY, source TEXT, hrv REAL, resting_hr REAL, sleep_secs REAL,

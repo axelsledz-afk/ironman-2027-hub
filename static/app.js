@@ -11,15 +11,28 @@ const STATE = {
 };
 
 const DISC_META = {
-  swim:     { label: "Zwem",       icon: "🏊", color: "#06B6D4" },
-  bike:     { label: "Fiets",      icon: "🚴", color: "#F59E0B" },
-  run:      { label: "Loop",       icon: "🏃", color: "#10B981" },
-  strength: { label: "Kine-Benen", icon: "🦵", color: "#A855F7" },
-  upper:    { label: "Upper Body", icon: "💪", color: "#EC4899" },
-  rest:     { label: "Rust",       icon: "🛌", color: "#64748B" },
-  race:     { label: "Race",       icon: "🏆", color: "#F43F5E" },
-  other:    { label: "Overig",     icon: "⚡", color: "#94A3B8" },
+  swim:     { label: "Zwem",         icon: "🏊", color: "#06B6D4" },
+  bike:     { label: "Fiets",        icon: "🚴", color: "#F59E0B" },
+  run:      { label: "Loop",         icon: "🏃", color: "#10B981" },
+  strength: { label: "Benen & Core", icon: "🦵", color: "#A855F7" },
+  upper:    { label: "Bovenlichaam", icon: "💪", color: "#EC4899" },
+  rest:     { label: "Rust",         icon: "🛌", color: "#64748B" },
+  race:     { label: "Race",         icon: "🏆", color: "#F43F5E" },
+  other:    { label: "Overig",       icon: "⚡", color: "#94A3B8" },
 };
+
+function activityMeta(a) {
+  if (a.discipline === "upper" || a.strength_type === "upper") {
+    return { label: "Bovenlichaam", icon: "💪", color: "#EC4899" };
+  }
+  if (a.discipline === "strength") {
+    if (a.strength_type === "legs_core") {
+      return { label: "Benen & Core", icon: "🦵", color: "#A855F7" };
+    }
+    return { label: "Kracht", icon: "🏋️", color: "#94A3B8" };
+  }
+  return DISC_META[a.discipline] || DISC_META.other;
+}
 
 const DAY_NAMES = ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"];
 
@@ -476,7 +489,7 @@ function renderWeekView() {
           `;
         }).join("")}
         ${dayActs.map((a) => {
-          const dm = DISC_META[a.discipline] || DISC_META.other;
+          const dm = activityMeta(a);
           return `
             <div class="act-pill" title="Uitgevoerde activiteit (${a.source})">
               ✓ ${dm.icon} ${esc(a.name)} • ${Math.round(a.duration_min)}' ${a.distance_km > 0 ? `(${a.distance_km}km)` : ""}
@@ -767,12 +780,25 @@ function renderRecentActivities() {
       </thead>
       <tbody>
         ${acts.slice(0, 20).map((a) => {
-          const dm = DISC_META[a.discipline] || DISC_META.other;
+          const dm = activityMeta(a);
+          const isStrength = a.discipline === "strength" || a.discipline === "upper";
+          const stVal = a.strength_type === "upper" || a.discipline === "upper"
+            ? "upper"
+            : (a.strength_type === "legs_core" ? "legs_core" : "");
+          const stClass = stVal === "upper" ? "is-upper" : (stVal === "legs_core" ? "is-legs" : "is-untagged");
+          const sportCell = isStrength
+            ? `<select class="act-type-select ${stClass}" aria-label="Kies type krachttraining"
+                       data-act-id="${esc(a.id)}" onchange="updateActivityStrengthType(this)">
+                 <option value="" ${stVal === "" ? "selected" : ""}>🏋️ Kracht</option>
+                 <option value="upper" ${stVal === "upper" ? "selected" : ""}>💪 Bovenlichaam</option>
+                 <option value="legs_core" ${stVal === "legs_core" ? "selected" : ""}>🦵 Benen &amp; Core</option>
+               </select>`
+            : `<span style="color:${dm.color};font-weight:700">${dm.icon} ${dm.label}</span>`;
           const metric = a.avg_watts ? `${Math.round(a.avg_watts)}W${a.np_watts ? ` (NP ${Math.round(a.np_watts)})` : ""}` : (a.pace_str || "—");
           return `
             <tr>
               <td>${a.date}</td>
-              <td style="color:${dm.color};font-weight:700">${dm.icon} ${dm.label}</td>
+              <td>${sportCell}</td>
               <td>${esc(a.name)}</td>
               <td>${Math.round(a.duration_min)}'</td>
               <td>${a.distance_km > 0 ? `${a.distance_km} km` : "—"}</td>
@@ -785,6 +811,27 @@ function renderRecentActivities() {
     </table>
   `;
 }
+
+window.updateActivityStrengthType = async function (selEl) {
+  const actId = selEl.dataset.actId;
+  const val = selEl.value;
+  try {
+    const res = await api(`/api/activities/${encodeURIComponent(actId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ strength_type: val }),
+    });
+    const idx = (STATE.trends?.recent_activities || []).findIndex((x) => x.id === actId);
+    if (idx >= 0 && res.activity) {
+      STATE.trends.recent_activities[idx] = res.activity;
+    }
+    selEl.className = `act-type-select ${val === "upper" ? "is-upper" : (val === "legs_core" ? "is-legs" : "is-untagged")}`;
+    const labelMap = { "": "Kracht", upper: "Bovenlichaam", legs_core: "Benen & Core" };
+    toast(`✓ Opgeslagen als ${labelMap[val] || "Kracht"}`);
+    if (STATE.weekData) loadWeek(STATE.selectedWeek);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
 
 // ---------------------------------------------------------------------------
 // TAB 4: KNIE & REHAB

@@ -645,8 +645,20 @@ input[type="range"] {
   overflow-x: auto;
 }
 
-.table-scroll { max-height: 290px; overflow-y: auto; }
+.table-scroll { max-height: 320px; overflow: auto; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.act-type-select {
+  padding: 3px 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 7px;
+  background: var(--bg-input);
+  cursor: pointer;
+  max-width: 145px;
+}
+.act-type-select.is-untagged { color: #CBD5E1; border-color: #334155; }
+.act-type-select.is-upper { color: #F9A8D4; border-color: rgba(236, 72, 153, 0.55); background: rgba(236, 72, 153, 0.12); }
+.act-type-select.is-legs { color: #D8B4FE; border-color: rgba(168, 85, 247, 0.55); background: rgba(168, 85, 247, 0.12); }
 .data-table th {
   text-align: left;
   padding: 8px;
