@@ -170,13 +170,10 @@ async function loadBootstrap() {
     ? "✨ Gemini Live Agent (vrije AI-bewerking + Undo)"
     : "⚡ Lokale Coach Agent (direct bewerken + Undo)";
 
-  // Check-in date + laad eventuele al opgeslagen check-in van vandaag in de sliders
+  // Check-in date + laad workouts van deze week + eventuele al opgeslagen check-in
   const ciDateEl = document.getElementById("ciDate");
   if (!ciDateEl.value) ciDateEl.value = b.today;
-  const latestCi = b.readiness?.latest_checkin;
-  if (latestCi && latestCi.date === ciDateEl.value) {
-    loadCheckinIntoForm(latestCi);
-  }
+  await loadCheckinContext(ciDateEl.value, false);
 
   renderDashboard();
   renderStorageAndBackupUI();
@@ -323,6 +320,89 @@ async function handleImportBackupFile(ev) {
     if (STATE.trends) await loadTrends();
   } catch (e) {
     toast(`Backup terugzetten mislukt: ${e.message}`, true);
+  }
+}
+
+function resetCheckinSliders() {
+  loadCheckinIntoForm({
+    rpe: 5,
+    feel: 4,
+    knee_pain_during: 1,
+    knee_pain_24h: 1,
+    sleep_feel: 4,
+    exam_stress: 2,
+    notes: "",
+  });
+}
+
+function formatCheckinWorkoutOption(wo) {
+  const dm = DISC_META[wo.discipline] || DISC_META.other;
+  const dObj = new Date(wo.date + "T12:00:00");
+  const dowLbl = DAY_NAMES[(dObj.getDay() + 6) % 7];
+  const statusMark = wo.status === "completed" ? " [✓]" : (wo.status === "adjusted" ? " [⚡]" : "");
+  const durTxt = wo.duration_min > 0 ? ` (${wo.duration_min}')` : "";
+  return `${dowLbl} ${fmtDateShort(wo.date)} • ${dm.icon} ${wo.title}${durTxt}${statusMark}`;
+}
+
+async function loadCheckinContext(isoDate, resetWhenEmpty = false) {
+  const sel = document.getElementById("ciWorkoutId");
+  const info = document.getElementById("ciWorkoutLinkedInfo");
+  if (!sel || !isoDate) return;
+  try {
+    const data = await api(`/api/checkin?date=${encodeURIComponent(isoDate)}`);
+    const wos = data.week_workouts || [];
+    const dayWos = wos.filter((w) => w.date === isoDate);
+    const otherWos = wos.filter((w) => w.date !== isoDate);
+
+    let html = `<option value="">— Geen specifieke workout (algemene check-in) —</option>`;
+    if (dayWos.length > 0) {
+      html += `<optgroup label="Op ${fmtDateShort(isoDate)} (geselecteerde dag)">`;
+      html += dayWos.map((wo) => `<option value="${wo.id}">${esc(formatCheckinWorkoutOption(wo))}</option>`).join("");
+      html += `</optgroup>`;
+    }
+    if (otherWos.length > 0) {
+      html += `<optgroup label="Overige workouts deze week (W${data.week_num})">`;
+      html += otherWos.map((wo) => `<option value="${wo.id}">${esc(formatCheckinWorkoutOption(wo))}</option>`).join("");
+      html += `</optgroup>`;
+    }
+    sel.innerHTML = html;
+
+    const ci = data.checkin;
+    if (ci) {
+      loadCheckinIntoForm(ci);
+      if (ci.workout_id != null) {
+        const strId = String(ci.workout_id);
+        if (!Array.from(sel.options).some((o) => o.value === strId)) {
+          const opt = document.createElement("option");
+          opt.value = strId;
+          opt.textContent = `Gekoppelde workout (#${strId})`;
+          sel.appendChild(opt);
+        }
+        sel.value = strId;
+        const linked = wos.find((w) => w.id === ci.workout_id);
+        if (info) {
+          const lbl = linked ? linked.title : `Workout #${ci.workout_id}`;
+          info.textContent = `🔗 Gekoppeld aan: ${lbl} (RPE ${ci.rpe} • kniepijn ${ci.knee_pain_during}/10)`;
+          info.classList.remove("hidden");
+        }
+      } else {
+        sel.value = "";
+        if (info) {
+          info.textContent = "";
+          info.classList.add("hidden");
+        }
+      }
+    } else {
+      if (resetWhenEmpty) resetCheckinSliders();
+      const preferred = dayWos.find((w) => w.status === "completed") || dayWos[0];
+      sel.value = preferred ? String(preferred.id) : "";
+      if (info) {
+        info.textContent = "";
+        info.classList.add("hidden");
+      }
+    }
+  } catch (e) {
+    // Houd bestaande dropdown intact bij tijdelijke netwerkfout
   }
 }
 
@@ -643,6 +723,8 @@ function renderWeekView() {
                 ${wo.is_key ? `<span class="mini-badge key">SLEUTEL</span>` : ""}
                 ${wo.status === "completed" ? `<span class="mini-badge done">✓ KLAAR</span>` : ""}
                 ${wo.knee_flag ? `<span class="mini-badge knee">🦵 KNIE</span>` : ""}
+                ${wo.rpe != null ? `<span class="mini-badge rpe">RPE ${wo.rpe}</span>` : ""}
+                ${wo.knee_pain != null ? `<span class="mini-badge ${wo.knee_pain >= 4 ? "knee" : "done"}">Pijn ${wo.knee_pain}/10</span>` : ""}
                 ${wo.intervals_event_id ? `<span class="mini-badge garmin">GARMIN</span>` : ""}
               </div>
             </div>
@@ -1513,13 +1595,20 @@ function bindEvents() {
     });
   });
 
+  document.getElementById("ciDate").addEventListener("change", (e) => {
+    if (e.target.value) loadCheckinContext(e.target.value, true);
+  });
+
   document.getElementById("checkinForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const ciDateVal = document.getElementById("ciDate").value;
+    const rawWoId = document.getElementById("ciWorkoutId").value;
     try {
-      await api("/api/checkin", {
+      const res = await api("/api/checkin", {
         method: "POST",
         body: JSON.stringify({
-          date: document.getElementById("ciDate").value,
+          date: ciDateVal,
+          workout_id: rawWoId ? parseInt(rawWoId, 10) : null,
           rpe: document.getElementById("ciRpe").value,
           feel: document.getElementById("ciFeel").value,
           knee_pain_during: document.getElementById("ciKneeDuring").value,
@@ -1529,8 +1618,13 @@ function bindEvents() {
           notes: document.getElementById("ciNotes").value,
         }),
       });
-      toast("✓ Check-in opgeslagen — Readiness opnieuw berekend!");
+      if (res.linked_workout) {
+        toast(`✓ Check-in opgeslagen & gekoppeld aan "${res.linked_workout.title}"!`);
+      } else {
+        toast("✓ Check-in opgeslagen — Readiness opnieuw berekend!");
+      }
       await loadBootstrap();
+      if (STATE.weekData) await loadWeek(STATE.selectedWeek);
     } catch (err) {
       toast(err.message, true);
     }

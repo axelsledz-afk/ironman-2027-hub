@@ -944,7 +944,8 @@ def init_db(reset_plan=False):
         );
         CREATE TABLE IF NOT EXISTS checkins (
             date TEXT PRIMARY KEY, rpe INTEGER, feel INTEGER, knee_pain_during INTEGER,
-            knee_pain_24h INTEGER, sleep_feel INTEGER, exam_stress INTEGER, notes TEXT, updated_at TEXT
+            knee_pain_24h INTEGER, sleep_feel INTEGER, exam_stress INTEGER, notes TEXT, updated_at TEXT,
+            workout_id INTEGER
         );
         CREATE TABLE IF NOT EXISTS activities (
             id TEXT PRIMARY KEY, source TEXT, date TEXT, start_time TEXT, discipline TEXT,

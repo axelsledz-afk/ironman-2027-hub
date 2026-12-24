@@ -103,6 +103,14 @@
                 </div>
 
                 <form id="checkinForm" class="checkin-form">
+                  <div class="field-group checkin-wo-group">
+                    <label for="ciWorkoutId">Gekoppelde workout (vult RPE, kniepijn &amp; notitie automatisch in)</label>
+                    <select id="ciWorkoutId" class="input-full">
+                      <option value="">— Geen specifieke workout (algemene check-in) —</option>
+                    </select>
+                    <div class="checkin-linked-hint hidden" id="ciWorkoutLinkedInfo"></div>
+                  </div>
+
                   <div class="slider-row">
                     <div class="slider-label">
                       <span>Sessie-RPE (zwaarte)</span>

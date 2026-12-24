@@ -108,6 +108,9 @@ def _ensure_activity_columns(conn):
         conn.execute("ALTER TABLE activities ADD COLUMN strength_type TEXT DEFAULT ''")
     if "manual_discipline" not in cols:
         conn.execute("ALTER TABLE activities ADD COLUMN manual_discipline INTEGER DEFAULT 0")
+    ci_cols = {r[1] for r in conn.execute("PRAGMA table_info(checkins)").fetchall()}
+    if "workout_id" not in ci_cols:
+        conn.execute("ALTER TABLE checkins ADD COLUMN workout_id INTEGER")
 
 
 def get_db():
@@ -268,12 +271,13 @@ def restore_backup_payload(conn, payload):
                     continue
                 conn.execute(
                     """INSERT OR REPLACE INTO checkins
-                       (date, rpe, feel, knee_pain_during, knee_pain_24h, sleep_feel, exam_stress, notes, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       (date, rpe, feel, knee_pain_during, knee_pain_24h, sleep_feel, exam_stress, notes, updated_at, workout_id)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         ci["date"], ci.get("rpe"), ci.get("feel"), ci.get("knee_pain_during"),
                         ci.get("knee_pain_24h"), ci.get("sleep_feel"), ci.get("exam_stress"),
                         ci.get("notes", ""), ci.get("updated_at") or datetime.now().isoformat(),
+                        ci.get("workout_id"),
                     )
                 )
                 counts["checkins"] += 1
@@ -1953,6 +1957,36 @@ class IronmanHandler(BaseHTTPRequestHandler):
                     "recent_activities": recent_acts,
                 })
 
+            elif path == "/api/checkin":
+                qs = urllib.parse.parse_qs(parsed.query)
+                raw_dt = (qs.get("date", [""])[0] or "").strip()
+                dt_obj = date.today()
+                if raw_dt:
+                    try:
+                        dt_obj = date.fromisoformat(raw_dt)
+                    except ValueError:
+                        pass
+                dt_str = dt_obj.isoformat()
+                w_num = get_current_week_num(dt_obj)
+                ci_row = conn.execute("SELECT * FROM checkins WHERE date=?", (dt_str,)).fetchone()
+                ci_dict = dict(ci_row) if ci_row else None
+                week_wos = [
+                    dict(r) for r in conn.execute(
+                        """SELECT id, week_num, date, day_of_week, discipline, title,
+                                  duration_min, status, rpe, knee_pain, session_notes
+                           FROM workouts
+                           WHERE week_num=? AND discipline != 'rest'
+                           ORDER BY date, id""",
+                        (w_num,)
+                    ).fetchall()
+                ]
+                self._send_json({
+                    "date": dt_str,
+                    "week_num": w_num,
+                    "checkin": ci_dict,
+                    "week_workouts": week_wos,
+                })
+
             elif path == "/api/export/backup":
                 qs = urllib.parse.parse_qs(parsed.query)
                 raw_cd = (qs.get("client_date", [""])[0] or "").strip()
@@ -2070,32 +2104,61 @@ class IronmanHandler(BaseHTTPRequestHandler):
 
             elif path == "/api/checkin":
                 dt_str = body.get("date") or date.today().isoformat()
+                rpe_val = int(body.get("rpe", 5))
+                feel_val = int(body.get("feel", 4))
+                knee_during_val = int(body.get("knee_pain_during", 0))
+                knee_24h_val = int(body.get("knee_pain_24h", 0))
+                sleep_feel_val = int(body.get("sleep_feel", 4))
+                exam_stress_val = int(body.get("exam_stress", 2))
+                notes_val = (body.get("notes") or "").strip()
+
+                raw_wo_id = body.get("workout_id")
+                wo_id = None
+                if raw_wo_id not in (None, "", "null"):
+                    try:
+                        cand_id = int(raw_wo_id)
+                        exists = conn.execute("SELECT id FROM workouts WHERE id=?", (cand_id,)).fetchone()
+                        if exists:
+                            wo_id = cand_id
+                    except (TypeError, ValueError):
+                        wo_id = None
+
                 conn.execute(
                     """INSERT INTO checkins
-                       (date, rpe, feel, knee_pain_during, knee_pain_24h, sleep_feel, exam_stress, notes, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       (date, rpe, feel, knee_pain_during, knee_pain_24h, sleep_feel, exam_stress, notes, updated_at, workout_id)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(date) DO UPDATE SET
                          rpe=excluded.rpe, feel=excluded.feel,
                          knee_pain_during=excluded.knee_pain_during,
                          knee_pain_24h=excluded.knee_pain_24h,
                          sleep_feel=excluded.sleep_feel,
                          exam_stress=excluded.exam_stress,
-                         notes=excluded.notes, updated_at=excluded.updated_at""",
+                         notes=excluded.notes,
+                         updated_at=excluded.updated_at,
+                         workout_id=excluded.workout_id""",
                     (
-                        dt_str,
-                        int(body.get("rpe", 5)),
-                        int(body.get("feel", 4)),
-                        int(body.get("knee_pain_during", 0)),
-                        int(body.get("knee_pain_24h", 0)),
-                        int(body.get("sleep_feel", 4)),
-                        int(body.get("exam_stress", 2)),
-                        body.get("notes", ""),
-                        datetime.now().isoformat(),
+                        dt_str, rpe_val, feel_val, knee_during_val, knee_24h_val,
+                        sleep_feel_val, exam_stress_val, notes_val,
+                        datetime.now().isoformat(), wo_id,
                     )
                 )
+
+                linked_wo = None
+                if wo_id is not None:
+                    cur_wo = conn.execute("SELECT session_notes FROM workouts WHERE id=?", (wo_id,)).fetchone()
+                    next_session_notes = notes_val if notes_val else (cur_wo["session_notes"] if cur_wo else "")
+                    conn.execute(
+                        """UPDATE workouts
+                           SET rpe=?, knee_pain=?, session_notes=?
+                           WHERE id=?""",
+                        (rpe_val, knee_during_val, next_session_notes, wo_id)
+                    )
+                    wo_row = conn.execute("SELECT * FROM workouts WHERE id=?", (wo_id,)).fetchone()
+                    linked_wo = dict(wo_row) if wo_row else None
+
                 conn.commit()
                 readiness = compute_readiness(conn)
-                self._send_json({"ok": True, "readiness": readiness})
+                self._send_json({"ok": True, "readiness": readiness, "linked_workout": linked_wo})
 
             elif path == "/api/readiness/apply-adaptation":
                 action = body.get("action", "reduce_intensity")

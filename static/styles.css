@@ -378,6 +378,12 @@ textarea { width: 100%; resize: vertical; }
 
 /* Sliders & Check-in */
 .checkin-form { display: flex; flex-direction: column; gap: 12px; }
+.checkin-wo-group { margin-bottom: 2px; }
+.checkin-linked-hint {
+  font-size: 11.5px;
+  color: #6EE7B7;
+  margin-top: 2px;
+}
 .slider-row { display: flex; flex-direction: column; gap: 5px; }
 .slider-label { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-soft); }
 input[type="range"] {
@@ -620,6 +626,7 @@ input[type="range"] {
 .mini-badge.done { background: rgba(16, 185, 129, 0.22); color: #6EE7B7; }
 .mini-badge.knee { background: rgba(244, 63, 94, 0.2); color: #FDA4AF; }
 .mini-badge.garmin { background: rgba(6, 182, 212, 0.18); color: #67E8F9; }
+.mini-badge.rpe { background: rgba(245, 158, 11, 0.16); color: #FDE68A; }
 
 .act-pill {
   font-size: 10.5px;
